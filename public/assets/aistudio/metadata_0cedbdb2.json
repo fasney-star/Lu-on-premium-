@@ -1,0 +1,6 @@
+{
+  "name": "Luxon Capital",
+  "description": "Personal and business financial management system with multi-currency accounting, trading centers, and decimal-safe monetary precision.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

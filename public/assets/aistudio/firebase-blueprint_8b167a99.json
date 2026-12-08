@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Isolated private user profile holding PII and sync metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "appVersion": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "appVersion", "createdAt", "updatedAt"]
+    },
+    "VaultMeta": {
+      "title": "VaultMeta",
+      "description": "Primary financial configuration, FX rates, and bounded summary histories per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "metaId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schemaVersion": { "type": "integer" },
+        "payloadHash": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer" },
+        "capital": { "type": "number" },
+        "fxRates": { "type": "object" },
+        "fxRateHistory": { "type": "array" },
+        "netWorthHistory": { "type": "array" },
+        "businessModels": { "type": "object" },
+        "budgetPlans": { "type": "object" },
+        "pocketOptionSettings": { "type": "object" },
+        "netWorthSettings": { "type": "object" },
+        "mobileMoneyConfig": { "type": "object" },
+        "audit": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "metaId", "schemaVersion", "payloadHash", "version", "capital", "fxRates", "createdAt", "updatedAt"]
+    },
+    "FinancialEntity": {
+      "title": "FinancialEntity",
+      "description": "Personal or business accounting entity.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["personal", "business"] },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "name", "type", "currency", "createdAt", "updatedAt"]
+    },
+    "FinancialAccount": {
+      "title": "FinancialAccount",
+      "description": "Double-entry ledger account tied to an entity.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["asset", "liability", "equity", "income", "expense"] },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "openingBalance": { "type": "number" },
+        "minorUnits": { "type": "integer" },
+        "channel": { "type": "string", "maxLength": 40 },
+        "system": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "entityId", "name", "type", "currency", "openingBalance", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Balanced double-entry transaction with immutable historical FX snapshot.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 320 },
+        "type": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "entries": { "type": "array" },
+        "fxMode": { "type": "string", "maxLength": 40 },
+        "fxUnitsPerUSD": { "type": "number" },
+        "fxToUSD": { "type": "number" },
+        "baseAmountUSD": { "type": "number" },
+        "status": { "type": "string", "maxLength": 32 },
+        "reversalOf": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "date", "description", "type", "amount", "currency", "entries", "createdAt", "updatedAt"]
+    },
+    "PocketOptionSession": {
+      "title": "PocketOptionSession",
+      "description": "Pocket Option binary session record isolated from MT5.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "capitalStart": { "type": "number" },
+        "capitalCurrent": { "type": "number" },
+        "capitalEnd": { "type": "number" },
+        "payout": { "type": "number" },
+        "count": { "type": "integer" },
+        "stake": { "type": "number" },
+        "risk": { "type": "number" },
+        "target": { "type": "number" },
+        "trades": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "date", "capitalStart", "payout", "trades", "createdAt", "updatedAt"]
+    },
+    "Mt5Trade": {
+      "title": "Mt5Trade",
+      "description": "MetaTrader 5 trade record strictly isolated from Pocket Option.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "direction": { "type": "string", "maxLength": 16 },
+        "marketSession": { "type": "string", "maxLength": 64 },
+        "netPnl": { "type": "number" },
+        "plannedRisk": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "profileId", "date", "netPnl", "currency", "createdAt", "updatedAt"]
+    },
+    "RiskProfile": {
+      "title": "RiskProfile",
+      "description": "MT5 account risk & capital profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "initialEquity": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "maxRiskPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "name", "initialEquity", "currency", "createdAt", "updatedAt"]
+    },
+    "BudgetItem": {
+      "title": "BudgetItem",
+      "description": "Personal income/expense cashflow record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "desc": { "type": "string", "maxLength": 240 },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "date", "type", "desc", "amount", "createdAt", "updatedAt"]
+    },
+    "FinancialGoal": {
+      "title": "FinancialGoal",
+      "description": "Savings or target financial goal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "price": { "type": "number" },
+        "saved": { "type": "number" },
+        "done": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "name", "price", "saved", "done", "createdAt", "updatedAt"]
+    },
+    "MobileMoneyOp": {
+      "title": "MobileMoneyOp",
+      "description": "Channel-isolated MonCash or NatCash operation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["moncash", "natcash"] },
+        "opType": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "commission": { "type": "number" },
+        "fee": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "channel", "opType", "date", "amount", "currency", "createdAt", "updatedAt"]
+    },
+    "SyncAuditLog": {
+      "title": "SyncAuditLog",
+      "description": "Immutable cloud synchronization audit entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 64 },
+        "payloadHash": { "type": "string", "maxLength": 128 },
+        "recordsCount": { "type": "integer" },
+        "deviceLabel": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "id", "action", "payloadHash", "recordsCount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only PII profile record (strictly email_verified & uid locked)."
+    },
+    "/users/{userId}/vaultMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/VaultMeta" },
+      "description": "Owner-only workspace metadata, FX rates, plans, and settings."
+    },
+    "/users/{userId}/entities/{entityId}": {
+      "schema": { "$ref": "#/entities/FinancialEntity" },
+      "description": "Owner-only personal and business entities."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/FinancialAccount" },
+      "description": "Owner-only ledger accounts."
+    },
+    "/users/{userId}/ledgerEntries/{txId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Owner-only ledger transactions."
+    },
+    "/users/{userId}/tradingSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PocketOptionSession" },
+      "description": "Owner-only Pocket Option binary sessions."
+    },
+    "/users/{userId}/mt5Trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/Mt5Trade" },
+      "description": "Owner-only MetaTrader 5 trades."
+    },
+    "/users/{userId}/riskProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/RiskProfile" },
+      "description": "Owner-only MT5 risk management profiles."
+    },
+    "/users/{userId}/budgetItems/{itemId}": {
+      "schema": { "$ref": "#/entities/BudgetItem" },
+      "description": "Owner-only personal cashflow entries."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/FinancialGoal" },
+      "description": "Owner-only financial goals."
+    },
+    "/users/{userId}/mobileMoneyOps/{opId}": {
+      "schema": { "$ref": "#/entities/MobileMoneyOp" },
+      "description": "Owner-only MonCash and NatCash operations."
+    },
+    "/users/{userId}/syncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SyncAuditLog" },
+      "description": "Owner-only immutable cloud sync audit trail."
+    }
+  }
+}

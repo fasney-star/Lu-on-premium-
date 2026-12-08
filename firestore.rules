@@ -1,0 +1,393 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1 / Safety Net: Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Primitives (Phase 3)
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isListOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid;
+    }
+
+    function hasValidAuditTimestampsOnCreate(data) {
+      return data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function hasValidAuditTimestampsOnUpdate(data) {
+      return data.createdAt == existing().createdAt && data.updatedAt == request.time;
+    }
+
+    function isValidBoundedList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // Entity Validation Blueprints (Pillar 2)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'appVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'appVersion', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 24;
+    }
+
+    function isValidVaultMeta(data, userId, metaId) {
+      return data.keys().hasAll(['uid', 'metaId', 'schemaVersion', 'payloadHash', 'version', 'capital', 'fxRates', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'metaId', 'schemaVersion', 'payloadHash', 'version', 'capital', 'fxRates',
+          'fxRateHistory', 'netWorthHistory', 'businessModels', 'budgetPlans',
+          'pocketOptionSettings', 'netWorthSettings', 'mobileMoneyConfig', 'audit',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.metaId is string && data.metaId == metaId && isValidId(data.metaId)
+        && data.schemaVersion is int && data.schemaVersion >= 260 && data.schemaVersion <= 999
+        && data.payloadHash is string && data.payloadHash.size() <= 128
+        && data.version is int && data.version >= 1
+        && data.capital is number
+        && data.fxRates is map
+        && (!('fxRateHistory' in data) || isValidBoundedList(data.fxRateHistory, 250))
+        && (!('netWorthHistory' in data) || isValidBoundedList(data.netWorthHistory, 365))
+        && (!('businessModels' in data) || data.businessModels is map)
+        && (!('budgetPlans' in data) || data.budgetPlans is map)
+        && (!('pocketOptionSettings' in data) || data.pocketOptionSettings is map)
+        && (!('netWorthSettings' in data) || data.netWorthSettings is map)
+        && (!('mobileMoneyConfig' in data) || data.mobileMoneyConfig is map)
+        && (!('audit' in data) || isValidBoundedList(data.audit, 250));
+    }
+
+    function isValidFinancialEntity(data, userId, entityId) {
+      return data.keys().hasAll(['uid', 'id', 'name', 'type', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'name', 'type', 'currency', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == entityId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.type in ['personal', 'business']
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8;
+    }
+
+    function isValidFinancialAccount(data, userId, accountId) {
+      return data.keys().hasAll(['uid', 'id', 'entityId', 'name', 'type', 'currency', 'openingBalance', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'entityId', 'name', 'type', 'currency', 'openingBalance', 'minorUnits', 'channel', 'system', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == accountId && isValidId(data.id)
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.type in ['asset', 'liability', 'equity', 'income', 'expense']
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && data.openingBalance is number
+        && (!('minorUnits' in data) || (data.minorUnits is int && data.minorUnits >= 0 && data.minorUnits <= 4))
+        && (!('channel' in data) || (data.channel is string && data.channel.size() <= 40))
+        && (!('system' in data) || data.system is bool);
+    }
+
+    function isValidLedgerTransaction(data, userId, txId) {
+      return data.keys().hasAll(['uid', 'id', 'date', 'description', 'type', 'amount', 'currency', 'entries', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'id', 'date', 'description', 'type', 'amount', 'currency', 'entries',
+          'fxMode', 'fxUnitsPerUSD', 'fxToUSD', 'baseAmountUSD', 'status', 'reversalOf',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == txId && isValidId(data.id)
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 32
+        && data.description is string && data.description.size() <= 320
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.amount is number
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && isValidBoundedList(data.entries, 20)
+        && (!('fxMode' in data) || (data.fxMode is string && data.fxMode.size() <= 40))
+        && (!('fxUnitsPerUSD' in data) || data.fxUnitsPerUSD is number || data.fxUnitsPerUSD == null)
+        && (!('fxToUSD' in data) || data.fxToUSD is number || data.fxToUSD == null)
+        && (!('baseAmountUSD' in data) || data.baseAmountUSD is number || data.baseAmountUSD == null)
+        && (!('status' in data) || (data.status is string && data.status.size() <= 32))
+        && (!('reversalOf' in data) || (data.reversalOf is string && data.reversalOf.size() <= 128) || data.reversalOf == null);
+    }
+
+    function isValidPocketOptionSession(data, userId, sessionId) {
+      return data.keys().hasAll(['uid', 'id', 'date', 'capitalStart', 'payout', 'trades', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'date', 'capitalStart', 'capitalCurrent', 'capitalEnd', 'payout', 'count', 'stake', 'risk', 'target', 'trades', 'isActive', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == sessionId && isValidId(data.id)
+        && data.date is string && data.date.size() <= 32
+        && data.capitalStart is number
+        && data.payout is number && data.payout > 0 && data.payout <= 200
+        && isValidBoundedList(data.trades, 200)
+        && (!('capitalCurrent' in data) || data.capitalCurrent is number)
+        && (!('capitalEnd' in data) || data.capitalEnd is number)
+        && (!('count' in data) || data.count is int)
+        && (!('stake' in data) || data.stake is number)
+        && (!('risk' in data) || data.risk is number)
+        && (!('target' in data) || data.target is number)
+        && (!('isActive' in data) || data.isActive is bool);
+    }
+
+    function isValidMt5Trade(data, userId, tradeId) {
+      return data.keys().hasAll(['uid', 'id', 'profileId', 'date', 'netPnl', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'profileId', 'date', 'symbol', 'direction', 'marketSession', 'netPnl', 'plannedRisk', 'currency', 'status', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == tradeId && isValidId(data.id)
+        && data.profileId is string && data.profileId.size() <= 128
+        && data.date is string && data.date.size() <= 32
+        && data.netPnl is number
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && (!('symbol' in data) || (data.symbol is string && data.symbol.size() <= 32))
+        && (!('direction' in data) || (data.direction is string && data.direction.size() <= 16))
+        && (!('marketSession' in data) || (data.marketSession is string && data.marketSession.size() <= 64))
+        && (!('plannedRisk' in data) || data.plannedRisk is number)
+        && (!('status' in data) || (data.status is string && data.status.size() <= 32));
+    }
+
+    function isValidRiskProfile(data, userId, profileId) {
+      return data.keys().hasAll(['uid', 'id', 'name', 'initialEquity', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'name', 'accountId', 'initialEquity', 'currency', 'maxRiskPct', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == profileId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.initialEquity is number
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && (!('accountId' in data) || (data.accountId is string && data.accountId.size() <= 128))
+        && (!('maxRiskPct' in data) || data.maxRiskPct is number);
+    }
+
+    function isValidBudgetItem(data, userId, itemId) {
+      return data.keys().hasAll(['uid', 'id', 'date', 'type', 'desc', 'amount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'date', 'type', 'desc', 'amount', 'category', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == itemId && isValidId(data.id)
+        && data.date is string && data.date.size() <= 32
+        && data.type in ['income', 'expense']
+        && data.desc is string && data.desc.size() <= 240
+        && data.amount is number
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80));
+    }
+
+    function isValidFinancialGoal(data, userId, goalId) {
+      return data.keys().hasAll(['uid', 'id', 'name', 'price', 'saved', 'done', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'name', 'price', 'saved', 'done', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == goalId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.price is number
+        && data.saved is number
+        && data.done is bool;
+    }
+
+    function isValidMobileMoneyOp(data, userId, opId) {
+      return data.keys().hasAll(['uid', 'id', 'channel', 'opType', 'date', 'amount', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'channel', 'opType', 'date', 'amount', 'currency', 'commission', 'fee', 'note', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == opId && isValidId(data.id)
+        && data.channel in ['moncash', 'natcash']
+        && data.opType is string && data.opType.size() <= 40
+        && data.date is string && data.date.size() <= 32
+        && data.amount is number
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && (!('commission' in data) || data.commission is number)
+        && (!('fee' in data) || data.fee is number)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240));
+    }
+
+    function isValidSyncLog(data, userId, logId) {
+      return data.keys().hasAll(['uid', 'id', 'action', 'payloadHash', 'recordsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'id', 'action', 'payloadHash', 'recordsCount', 'deviceLabel', 'createdAt', 'updatedAt'])
+        && data.uid == userId && isValidId(data.uid)
+        && data.id == logId && isValidId(data.id)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.payloadHash is string && data.payloadHash.size() <= 128
+        && data.recordsCount is int && data.recordsCount >= 0
+        && (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 80));
+    }
+
+    // Collection Match Blocks (Exhaustive 1-to-1 with firebase-blueprint.json)
+    match /users/{userId}/private/{docId} {
+      allow get: if isOwner(userId) && docId == 'profile';
+      allow list: if false;
+      allow create: if isOwner(userId) && docId == 'profile'
+        && isValidUserProfile(incoming(), userId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && docId == 'profile'
+        && isValidUserProfile(incoming(), userId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'appVersion', 'updatedAt']);
+      allow delete: if isOwner(userId) && docId == 'profile';
+    }
+
+    match /users/{userId}/vaultMeta/{metaId} {
+      allow get: if isOwner(userId) && isValidId(metaId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(metaId)
+        && isValidVaultMeta(incoming(), userId, metaId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(metaId)
+        && isValidVaultMeta(incoming(), userId, metaId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().metaId == existing().metaId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion', 'payloadHash', 'version', 'capital', 'fxRates',
+          'fxRateHistory', 'netWorthHistory', 'businessModels', 'budgetPlans',
+          'pocketOptionSettings', 'netWorthSettings', 'mobileMoneyConfig', 'audit', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(metaId);
+    }
+
+    match /users/{userId}/entities/{entityId} {
+      allow get: if isOwner(userId) && isValidId(entityId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(entityId)
+        && isValidFinancialEntity(incoming(), userId, entityId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(entityId)
+        && isValidFinancialEntity(incoming(), userId, entityId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'currency', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(entityId);
+    }
+
+    match /users/{userId}/accounts/{accountId} {
+      allow get: if isOwner(userId) && isValidId(accountId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(accountId)
+        && isValidFinancialAccount(incoming(), userId, accountId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(accountId)
+        && isValidFinancialAccount(incoming(), userId, accountId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['entityId', 'name', 'type', 'currency', 'openingBalance', 'minorUnits', 'channel', 'system', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
+    match /users/{userId}/ledgerEntries/{txId} {
+      allow get: if isOwner(userId) && isValidId(txId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(txId)
+        && isValidLedgerTransaction(incoming(), userId, txId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(txId)
+        && isValidLedgerTransaction(incoming(), userId, txId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reversalOf', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(txId);
+    }
+
+    match /users/{userId}/tradingSessions/{sessionId} {
+      allow get: if isOwner(userId) && isValidId(sessionId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(sessionId)
+        && isValidPocketOptionSession(incoming(), userId, sessionId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(sessionId)
+        && isValidPocketOptionSession(incoming(), userId, sessionId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'capitalStart', 'capitalCurrent', 'capitalEnd', 'payout', 'count', 'stake', 'risk', 'target', 'trades', 'isActive', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(sessionId);
+    }
+
+    match /users/{userId}/mt5Trades/{tradeId} {
+      allow get: if isOwner(userId) && isValidId(tradeId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(tradeId)
+        && isValidMt5Trade(incoming(), userId, tradeId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(tradeId)
+        && isValidMt5Trade(incoming(), userId, tradeId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'date', 'symbol', 'direction', 'marketSession', 'netPnl', 'plannedRisk', 'currency', 'status', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(tradeId);
+    }
+
+    match /users/{userId}/riskProfiles/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(profileId)
+        && isValidRiskProfile(incoming(), userId, profileId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(profileId)
+        && isValidRiskProfile(incoming(), userId, profileId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'accountId', 'initialEquity', 'currency', 'maxRiskPct', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    match /users/{userId}/budgetItems/{itemId} {
+      allow get: if isOwner(userId) && isValidId(itemId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(itemId)
+        && isValidBudgetItem(incoming(), userId, itemId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(itemId)
+        && isValidBudgetItem(incoming(), userId, itemId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'type', 'desc', 'amount', 'category', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(itemId);
+    }
+
+    match /users/{userId}/goals/{goalId} {
+      allow get: if isOwner(userId) && isValidId(goalId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(goalId)
+        && isValidFinancialGoal(incoming(), userId, goalId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(goalId)
+        && isValidFinancialGoal(incoming(), userId, goalId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'price', 'saved', 'done', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(goalId);
+    }
+
+    match /users/{userId}/mobileMoneyOps/{opId} {
+      allow get: if isOwner(userId) && isValidId(opId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(opId)
+        && isValidMobileMoneyOp(incoming(), userId, opId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update: if isOwner(userId) && isValidId(opId)
+        && isValidMobileMoneyOp(incoming(), userId, opId)
+        && hasValidAuditTimestampsOnUpdate(incoming())
+        && incoming().uid == existing().uid && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['channel', 'opType', 'date', 'amount', 'currency', 'commission', 'fee', 'note', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(opId);
+    }
+
+    match /users/{userId}/syncLogs/{logId} {
+      allow get: if isOwner(userId) && isValidId(logId);
+      allow list: if isListOwner(userId);
+      allow create: if isOwner(userId) && isValidId(logId)
+        && isValidSyncLog(incoming(), userId, logId)
+        && hasValidAuditTimestampsOnCreate(incoming());
+      allow update, delete: if false;
+    }
+  }
+}
